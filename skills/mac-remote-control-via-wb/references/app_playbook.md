@@ -1,6 +1,23 @@
 # macOS 应用操作手册
 
-本文件记录 macOS + `workbuddy-computer-use` 环境下的常见应用特征与实测坑，供定位窗口与操作应用前参考。所有 `target_id` 与 `window_id` 均为**运行时值**，必须从实时 `list_apps` / `get_app_state` 获取，绝不写死。
+本文件记录 macOS + `workbuddy-computer-use` 环境下的常见应用特征与实测坑，供定位窗口与操作应用前参考。所有 `target_id` 与 `window_id` 均为**运行时值**，必须实时获取，绝不写死。
+
+定位窗口的优先顺序：`watch_window.py --app "<名称>"`（本地解析并缓存映射，约 0.45 s 完成解析 + 截图）→ `watch_window.py --list` → `list_apps`（仅在需要动作前需要 `target_id` 时调用）。
+
+**本文件只记录具体应用的实测差异与别名**；通用的类型判定、读取通道、输入方式与完成判定以 [app_adapters.md](app_adapters.md) 为准。未列出的应用按适配层归类处理，无需先在此登记，也不要因「不在表里」而判定为不支持。
+
+## 0. 口语别名速查（手机端常见输入）
+
+| 用户可能说 | 解析为 `--app` 参数 | 备注 |
+| --- | --- | --- |
+| cursor、grok、grok build | `Grok Build` | 同一 todesktop 壳；`list_apps` 中通常没有独立 `Cursor` 窗口 |
+| chatgpt、gpt、codex | `ChatGPT` | bundle `com.openai.codex` |
+| opencode、oc | `OpenCode` | — |
+| 终端、命令行、shell、terminal | `Terminal` | 优先 `terminal_buffer.sh` 读取 |
+| 浏览器、chrome、网页 | `Google Chrome` / `Safari` | 优先 browser-use 读 DOM |
+| 微信、企微、飞书 | `微信` / `企业微信` / `飞书` | 外发前必须确认 |
+
+`--app` 支持大小写不敏感的应用名片段，匹配不到应用名时会再匹配窗口标题。
 
 ## 1. 常见应用名映射
 
@@ -14,6 +31,9 @@
 | Claude 桌面端 | `Claude` | `com.anthropic.claudefordesktop` | 会话标题 | 底部输入框 | Return |
 | Google Chrome / 网页版 AI | `Google Chrome` | `com.google.Chrome` | 当前标签页标题 | 网页输入框 | Return |
 | 微信 / 企业微信 / 飞书 | `微信` / `企业微信` / `飞书` | `com.tencent.xinWeChat` / `com.tencent.WeWorkMac` / `com.bytedance.macos.feishu` | 应用名或独立聊天窗 | 聊天输入框（**外发前必须手机确认**） | Return |
+| Safari / Firefox / Arc / Edge | `Safari` / `Firefox` / `Arc` / `Microsoft Edge` | `com.apple.Safari` / `org.mozilla.firefox` / `company.thebrowser.Browser` / `com.microsoft.edgemac` | 当前标签页标题 | 优先 browser-use 读 DOM / 填表 | — |
+| Terminal / iTerm2 / Warp | `Terminal` / `iTerm2` / `Warp` | `com.apple.Terminal` / `com.googlecode.iterm2` / `dev.warp.Warp-Stable` | shell 名 / 主机名 / 当前目录 | 命令行（优先 `terminal_buffer.sh` 读缓冲区） | Return |
+| 未列出的其他应用 | 以 `list_apps` 实时返回为准 | — | — | 按 [app_adapters.md](app_adapters.md) 归类，默认 `native` | — |
 
 要点：
 - 部分环境下 Cursor 客户端在 `list_apps` 中显示为 `Grok Build`（同一 `bundle_id`: `com.todesktop.230313mzl4w4u92`）；而 `Grok Bot`（`com.anysphere.sand`）是**另一个独立应用**，切勿混淆。
@@ -65,3 +85,6 @@
 - **禁止用文件哈希判稳**：连续两张 PNG 即使画面静止，文件字节哈希也常因元数据/抗锯齿不同而不一致，必须用 `watch_window.py` 的灰度像素差阈值。
 - **区分插件日志与应用输出**：`~/Library/Application Support/*-computer-use/` 下的 `*-debug.log` 是插件自身调试日志，**不是目标应用的对话输出**。
 - **权限与更新重签**：`list_apps` 需 `permission.all_granted=true`；应用自动更新重启后若权限异常，需在系统设置中将辅助功能与屏幕录制开关先关再开以刷新 macOS TCC 信任。
+- **OCR 与解释器（实测）**：默认 `python3` 未安装 PyObjC（无 `Quartz` / `Vision`），而 `/usr/bin/python3` 自带；`watch_window.py --ocr` 会自动重 exec 到系统解释器，仍不可用时返回 `ocr_status=ocr_unavailable` 且保留截图结果，**不会因此判定读取失败**。
+- **frontmatter 写法**：`description` 必须写成单行；YAML 折叠写法 `>-` 会导致 skill 结构校验报「Description cannot contain angle brackets」。
+- **终端缓冲区**：本机无 tmux，Terminal 进程可在无窗口状态下运行，此时 `terminal_buffer.sh` 返回 `no_window`，应回退截图 + OCR。
