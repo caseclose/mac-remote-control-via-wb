@@ -168,7 +168,9 @@ python3 scripts/watch_window.py --app "<应用名>" --once --crop bottom --max-w
 - 循环顺序固定：`get_app_state` → `get_next_action` → 原样按序执行 `actions` → 回到 `get_app_state`；不自行猜坐标、不跳过 advisor、不改写 advisor 的参数。
 - `task_id` 只在一条用户指令的多步循环内复用；新指令、换应用、上一任务终态或放弃时，不传 `task_id` 新建会话。
 - `type_text` 前由同一轮的 `click` 建立焦点（Electron 应用尤其必要）；返回 `effect=failed` / `unverifiable` 时只补缺失字符，绝不整串重发。
-- 在代码模式（REPL）中调用 MCP 时，返回值是**字符串**，需先 `JSON.parse` 再取字段，否则字段全部为 `undefined`。
+- 动作工具（`click` / `scroll` / `type_text` 等）必须传**数字** `target_id`；传应用名会报 `background mode requires valid 'pid' field`。
+- MCP 返回类型不固定：`get_app_state` 可能返回对象、`get_next_action` 可能返回 JSON 字符串，统一按 `typeof v === "string" ? JSON.parse(v) : v` 处理，否则字段全为 `undefined`。
+- `direction="down"` 是把内容**往上翻**（露出更早内容）；要露出最新输出用 `"up"`。详见 app_playbook 第 5.5 节。
 
 ## 故障速查
 

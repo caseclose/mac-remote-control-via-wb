@@ -78,7 +78,18 @@
 
 注意：后台 `press_key` 若焦点预检未通过，可能返回 `effect=refused`（`nothing_sent=true`）；此时不要重复按键，回到循环提示 advisor 改用点击界面上的「复制」按钮。
 
+## 5.5 computer-use 调用实测缺陷（2026-12-03，Claude 实机验证）
+
+以下三条都会导致「看起来执行了、实际没生效」，必须先按此处理：
+
+1. **背景模式必须用数字窗口号**：`scroll` / `click` 等动作传应用名（如 `target_id="Claude"`）会返回 `invalidArgument: background mode requires valid 'pid' field`。动作工具一律传 `list_apps` / `get_app_state` 返回的**数字** `target_id`；应用名只适合 `get_app_state` 的首轮解析。
+2. **返回类型不固定**：同一次会话里，`get_app_state` 可能返回对象，`get_next_action` 可能返回 JSON 字符串。统一用 `typeof v === "string" ? JSON.parse(v) : v` 处理，否则字段全为 `undefined`，会误判成「没有动作」。
+3. **滚动方向与直觉相反**：`direction="down"`（`wire_pixels=-1000`）实际是把内容**往上翻、露出更早的内容**（等同于 PageUp）。要露出最新输出或翻到输入框，用 `direction="up"`。判断依据是执行后画面里出现的是更早还是更晚的内容，不要只看动作是否 `ok=true`。
+
+另：单次滚动后画面灰度差异可能高达 200+（整屏换页），远大于判稳阈值 2.0；不要把这种大差异当作渲染异常，直接看截图确认内容位置即可。
+
 ## 6. 已知坑
+
 
 - **`target_id` ≠ `window_id`**：前者标识整个应用，后者标识单个窗口，绝不可混用。
 - **单窗口去阴影截图**：`screencapture -x -o -l <window_id>` 使用 `windows[].window_id`（`CGWindowNumber`），`-x` 静音、`-o` 去除窗口阴影边，可后台直接截取，不抢焦点；非必要绝不截全屏。
