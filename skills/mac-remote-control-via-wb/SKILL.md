@@ -75,7 +75,8 @@ python3 scripts/watch_window.py --app "<应用名>" --once --crop bottom --max-w
 ```
 
 - `--crop bottom` 只保留窗口下 60%（对话与日志的最新内容所在），`--max-width 1400` 缩小图片；实测文字仍清晰，转录成本约降 40%。读侧栏、表单或页面顶部时改用 `--crop full`。
-- 需要精确字符串（代码、路径、数字、报错原文）时追加 `--ocr`，结果中的 `ocr_text` 可直接引用。
+- 需要精确字符串（代码、路径、数字、报错原文）时追加 `--ocr`，结果中的 `ocr_text` 可直接引用。OCR 始终在**原分辨率裁剪图**上运行（`ocr_source_px` 可核对），`--max-width` 只缩小给视觉转录的图片，不会降低 OCR 精度。
+- OCR 与视觉转录冲突时：专有名词、代码、路径、数字以 OCR 为准；断行、排版与上下文含义以视觉转录为准；关键结论两者都不确定时在回报中标注「原文待核对」。
 - 返回 `status=error` 且提示无匹配窗口时：先 `watch_window.py --list` 看候选；应用确实未开启时，再走 computer-use 的 `open_app`。
 - 已知 `window_id` 时直接传数字，省去解析。
 - `--app` 的解析结果缓存在临时目录（`wb_remote_windows.json`），重复读取同一应用时跳过 Quartz 枚举；进程退出或窗口号失效会自动重建，无需手动清理。

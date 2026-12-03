@@ -307,6 +307,40 @@ def diff_score(a: Path, b: Path) -> Tuple[float, str]:
         return _diff_quartz(a, b), "quartz"
 
 
+OCR_CUSTOM_WORDS = [
+    "Claude", "Claude Code", "Anthropic", "ChatGPT", "Codex", "OpenAI", "Cursor",
+    "Grok", "Grok Build", "OpenCode", "DeepSeek", "Gemini", "WorkBuddy", "GitHub",
+    "worktree", "sandbox", "gitignore", "README", "SKILL.md", "Python", "Terminal",
+]
+
+
+def ocr_source(path: Path, crop: str) -> Path:
+    """Full-resolution crop for OCR.
+
+    Downscaling before OCR blurs small CJK glyphs and Latin names (measured:
+    1400px input misread several words that the native Retina crop read
+    correctly, and native resolution was also faster). OCR therefore always
+    runs on an un-downscaled crop; --max-width only affects the image handed
+    to visual transcription.
+    """
+    if crop == "full":
+        return path
+    try:
+        from PIL import Image
+    except ImportError:
+        return path
+    dest = path.with_name(path.stem + "_ocr.png")
+    with Image.open(path) as im:
+        width, height = im.size
+        box = {
+            "bottom": (0, int(height * 0.40), width, height),
+            "top": (0, 0, width, int(height * 0.60)),
+            "middle": (0, int(height * 0.25), width, int(height * 0.85)),
+        }.get(crop, (0, 0, width, height))
+        im.crop(box).save(dest)
+    return dest
+
+
 def run_vision_ocr(image_path: Path) -> List[str]:
     import Vision
     from Foundation import NSURL
@@ -316,6 +350,7 @@ def run_vision_ocr(image_path: Path) -> List[str]:
     req.setRecognitionLanguages_(["zh-Hans", "en-US"])
     req.setRecognitionLevel_(Vision.VNRequestTextRecognitionLevelAccurate)
     req.setUsesLanguageCorrection_(True)
+    req.setCustomWords_(OCR_CUSTOM_WORDS)
     handler = Vision.VNImageRequestHandler.alloc().initWithURL_options_(url, None)
     ok, err = handler.performRequests_error_([req], None)
     if not ok:
@@ -332,16 +367,26 @@ def run_vision_ocr(image_path: Path) -> List[str]:
     return [t[2] for t in items]
 
 
-def attach_ocr(payload: dict, image_path: Path) -> float:
+def attach_ocr(payload: dict, image_path: Path, crop: str = "full") -> float:
+    """Run OCR on a full-resolution crop; must be called before downscaling."""
     started = time.time()
+    src = image_path
     try:
-        payload["ocr_text"] = "\n".join(run_vision_ocr(image_path))
+        src = ocr_source(image_path, crop)
+        payload["ocr_text"] = "\n".join(run_vision_ocr(src))
+        payload["ocr_source_px"] = list(png_dimensions(src) or [])
         payload["ocr_status"] = "ok"
         payload["ocr_engine"] = "apple-vision"
     except Exception as exc:  # noqa: BLE001 - OCR is an optional enhancement
         payload["ocr_text"] = None
         payload["ocr_status"] = "ocr_unavailable"
         payload["ocr_error"] = "%s: %s" % (type(exc).__name__, exc)
+    finally:
+        if src != image_path:
+            try:
+                src.unlink()
+            except OSError:
+                pass
     return round((time.time() - started) * 1000)
 
 
@@ -483,6 +528,9 @@ def main() -> int:
             t_cap = time.time()
             dims = capture(target, out)
             timings["capture_ms"] = round((time.time() - t_cap) * 1000)
+            ocr_payload: dict = {}
+            if args.ocr:
+                timings["ocr_ms"] = attach_ocr(ocr_payload, out, args.crop)
             t_opt = time.time()
             image_meta = optimize_image(out, args.crop, args.max_width)
             timings["optimize_ms"] = round((time.time() - t_opt) * 1000)
@@ -500,8 +548,7 @@ def main() -> int:
             }
             if resolved:
                 payload["resolved"] = resolved
-            if args.ocr:
-                timings["ocr_ms"] = attach_ocr(payload, out)
+            payload.update(ocr_payload)
             payload["timings_ms"] = timings
             emit(**payload)
             return 0
@@ -559,6 +606,9 @@ def main() -> int:
                 temp.unlink()
             except OSError:
                 pass
+        ocr_payload: dict = {}
+        if args.ocr:
+            timings["ocr_ms"] = attach_ocr(ocr_payload, final, args.crop)
         t_opt = time.time()
         image_meta = optimize_image(final, args.crop, args.max_width)
         timings["optimize_ms"] = round((time.time() - t_opt) * 1000)
@@ -580,8 +630,7 @@ def main() -> int:
         }
         if resolved:
             payload["resolved"] = resolved
-        if args.ocr:
-            timings["ocr_ms"] = attach_ocr(payload, final)
+        payload.update(ocr_payload)
         payload["timings_ms"] = timings
         emit(**payload)
         return 0
